@@ -5,11 +5,11 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
-const jwksClient = require("jwks-rsa");
+const jwksRsa = require("jwks-rsa");
 const { OAuth2Client } = require("google-auth-library");
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || "change-this-secret-in-production";
 
 const GOOGLE_CLIENT_ID =
@@ -20,7 +20,12 @@ const MICROSOFT_CLIENT_ID =
 
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
-const msJwksClient = jwksClient({
+const JwksClientFactory =
+  typeof jwksRsa === "function"
+    ? jwksRsa
+    : jwksRsa.JwksClient || jwksRsa.default;
+
+const msJwksClient = JwksClientFactory({
   jwksUri: "https://login.microsoftonline.com/common/discovery/v2.0/keys",
   cache: true,
   rateLimit: true
@@ -61,14 +66,21 @@ function verifyMicrosoftIdToken(idToken, expectedClientId) {
   });
 }
 
-const DATA_DIR = path.join(__dirname, "data");
-const UPLOAD_DIR = path.join(__dirname, "uploads");
+const isVercel = Boolean(process.env.VERCEL);
+const BASE_STORAGE_DIR = isVercel ? "/tmp" : __dirname;
+
+const DATA_DIR = path.join(BASE_STORAGE_DIR, "data");
+const UPLOAD_DIR = path.join(BASE_STORAGE_DIR, "uploads");
 const DB_FILE = path.join(DATA_DIR, "websites.json");
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 if (!fs.existsSync(DB_FILE)) {
-  fs.writeFileSync(DB_FILE, JSON.stringify([], null, 2));
+  const repoSeedFile = path.join(__dirname, "data", "websites.json");
+  const initialData = fs.existsSync(repoSeedFile)
+    ? fs.readFileSync(repoSeedFile, "utf8")
+    : JSON.stringify([], null, 2);
+  fs.writeFileSync(DB_FILE, initialData);
 }
 
 app.use(cors());
@@ -296,6 +308,10 @@ app.use((err, req, res, next) => {
   next();
 });
 
-app.listen(PORT, () => {
-  console.log(`Sam TechSolutions backend running at http://localhost:${PORT}`);
-});
+if (!isVercel) {
+  app.listen(PORT, () => {
+    console.log(`Sam TechSolutions backend running at http://localhost:${PORT}`);
+  });
+}
+
+module.exports = app;
