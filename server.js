@@ -20,18 +20,46 @@ const MICROSOFT_CLIENT_ID =
 
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
-const JwksClientFactory =
-  typeof jwksRsa === "function"
-    ? jwksRsa
-    : jwksRsa.JwksClient || jwksRsa.default;
+function createMsJwksClient(options) {
+  const candidates = [
+    jwksRsa,
+    jwksRsa && jwksRsa.JwksClient,
+    jwksRsa && jwksRsa.default,
+    jwksRsa && jwksRsa.default && jwksRsa.default.JwksClient
+  ].filter((fn) => typeof fn === "function");
 
-const msJwksClient = JwksClientFactory({
-  jwksUri: "https://login.microsoftonline.com/common/discovery/v2.0/keys",
-  cache: true,
-  rateLimit: true
-});
+  for (const Candidate of candidates) {
+    try {
+      const client = new Candidate(options);
+      if (client && typeof client.getSigningKey === "function") {
+        return client;
+      }
+    } catch {
+      // Try next candidate
+    }
+    try {
+      const client = Candidate(options);
+      if (client && typeof client.getSigningKey === "function") {
+        return client;
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  throw new Error("Unable to initialize jwks-rsa client.");
+}
+
+let msJwksClient = null;
 
 function getMicrosoftSigningKey(header, callback) {
+  if (!msJwksClient) {
+    msJwksClient = createMsJwksClient({
+      jwksUri: "https://login.microsoftonline.com/common/discovery/v2.0/keys",
+      cache: true,
+      rateLimit: true
+    });
+  }
   msJwksClient.getSigningKey(header.kid, (err, key) => {
     if (err) return callback(err);
     const signingKey = key.getPublicKey();
@@ -237,7 +265,7 @@ app.post("/api/websites", requireAuth, upload.single("image"), (req, res) => {
 // Protected + Owner-Only: Edit only cards uploaded by this user
 app.put("/api/websites/:id", requireAuth, upload.single("image"), (req, res) => {
   const websites = readWebsites();
-  const site = websites.find(s => s.id === req.params.id);
+  const site = websites.find((s) => s.id === req.params.id);
 
   if (!site) {
     if (req.file) fs.unlink(path.join(UPLOAD_DIR, req.file.filename), () => {});
@@ -277,7 +305,7 @@ app.put("/api/websites/:id", requireAuth, upload.single("image"), (req, res) => 
 // Protected + Owner-Only: Delete only cards uploaded by this user
 app.delete("/api/websites/:id", requireAuth, (req, res) => {
   const websites = readWebsites();
-  const index = websites.findIndex(s => s.id === req.params.id);
+  const index = websites.findIndex((s) => s.id === req.params.id);
 
   if (index === -1) {
     return res.status(404).json({ message: "Website card not found." });
