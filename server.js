@@ -306,6 +306,50 @@ app.put("/api/websites/:id", requireAuth, upload.single("image"), (req, res) => 
 app.delete("/api/websites/:id", requireAuth, (req, res) => {
   const websites = readWebsites();
   const index = websites.findIndex((s) => s.id === req.params.id);
+  const apps = [];
+
+app.get("/api/apps", (req, res) => {
+  res.status(200).json(apps);
+});
+
+app.post("/api/apps", requireAuth, upload.single("image"), (req, res) => {
+  const item = {
+    id: `app_${Date.now()}`,
+    title: req.body.title || "",
+    category: req.body.category || "Other",
+    url: req.body.url || "",
+    description: req.body.description || "",
+    imageUrl: req.file ? `/uploads/${req.file.filename}` : "",
+    ownerId: req.user.id,
+    ownerName: req.user.name,
+    createdAt: new Date().toLocaleDateString()
+  };
+  apps.unshift(item);
+  res.status(201).json(item);
+});
+
+app.put("/api/apps/:id", requireAuth, upload.single("image"), (req, res) => {
+  const idx = apps.findIndex((x) => String(x.id) === String(req.params.id));
+  if (idx === -1) return res.status(404).json({ message: "App not found" });
+  if (apps[idx].ownerId !== req.user.id) return res.status(403).json({ message: "Forbidden" });
+  apps[idx] = {
+    ...apps[idx],
+    title: req.body.title ?? apps[idx].title,
+    category: req.body.category ?? apps[idx].category,
+    url: req.body.url ?? apps[idx].url,
+    description: req.body.description ?? apps[idx].description,
+    imageUrl: req.file ? `/uploads/${req.file.filename}` : apps[idx].imageUrl
+  };
+  res.status(200).json(apps[idx]);
+});
+
+app.delete("/api/apps/:id", requireAuth, (req, res) => {
+  const idx = apps.findIndex((x) => String(x.id) === String(req.params.id));
+  if (idx === -1) return res.status(404).json({ message: "App not found" });
+  if (apps[idx].ownerId !== req.user.id) return res.status(403).json({ message: "Forbidden" });
+  apps.splice(idx, 1);
+  res.status(200).json({ deleted: true });
+});
 
   if (index === -1) {
     return res.status(404).json({ message: "Website card not found." });
